@@ -1,0 +1,14 @@
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 7ea111b6..4582b3be 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -11893,6 +11893,9 @@ void vrend_renderer_check_fences(void)
+       }
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
++      if (list_is_empty(&vrend_state.fence_list))
++         return;
++
+       vrend_renderer_force_ctx_0();
+ 
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
