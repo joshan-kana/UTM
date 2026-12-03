@@ -1,0 +1,82 @@
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [utm-upstream-push]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Mirror upstream and update integration
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          default_branch=$(gh api repos/utmapp/UTM --jq .default_branch)
+          git fetch --no-tags https://github.com/utmapp/UTM.git \
+            "refs/heads/$default_branch:refs/remotes/canonical/default"
+          upstream_sha=$(git rev-parse refs/remotes/canonical/default)
+          previous=$(git ls-remote origin refs/heads/upstream | cut -f1)
+          if [[ -n "$previous" && "$previous" != "$upstream_sha" ]] &&
+             ! git merge-base --is-ancestor "$previous" "$upstream_sha"; then
+            echo '::error::Upstream history was rewritten. Manual review required.'
+            exit 1
+          fi
+          if [[ "$previous" != "$upstream_sha" ]]; then
+            git push origin "$upstream_sha:refs/heads/upstream"
+          fi
+
+          git fetch --no-tags origin main
+          if git merge-base --is-ancestor "$upstream_sha" origin/main; then
+            echo 'Fork main already contains the current upstream default.'
+            exit 0
+          fi
+
+          old_sha=$(git ls-remote origin refs/heads/sync/upstream | cut -f1)
+          if [[ -n "$old_sha" ]]; then
+            git fetch --no-tags origin \
+              refs/heads/sync/upstream:refs/remotes/origin/sync/upstream
+          fi
+          if [[ -n "$old_sha" ]] &&
+             git merge-base --is-ancestor "$upstream_sha" "$old_sha" &&
+             git merge-base --is-ancestor origin/main "$old_sha"; then
+            echo 'Existing integration includes both upstream and fork main.'
+            exit 0
+          fi
+
+          git switch -C sync/upstream origin/main
+          if ! git merge --no-ff -m 'upstream: merge UTM default branch' "$upstream_sha"; then
+            echo '::error::Upstream integration conflicts. Resolve in a reviewed PR.'
+            exit 1
+          fi
+          if [[ -n "$old_sha" ]]; then
+            git push --force-with-lease="refs/heads/sync/upstream:$old_sha" \
+              origin HEAD:refs/heads/sync/upstream
+          else
+            git push origin HEAD:refs/heads/sync/upstream
+          fi
+          if ! gh pr view sync/upstream --repo "$GH_REPO" --json number >/dev/null 2>&1; then
+            gh pr create --repo "$GH_REPO" --base main --head sync/upstream \
+              --title 'upstream: integrate UTM default branch' \
+              --body 'Merge the current upstream default into the fork while retaining fork changes. Validate builds and graphics regressions before merging.'
+          fi
