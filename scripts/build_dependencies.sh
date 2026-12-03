@@ -810,6 +810,10 @@ build_qemu_dependencies () {
         if ! git -C "$VIRGL_DIR" apply --reverse --check "$VIRGL_METAL_PATCH" >/dev/null 2>&1; then
             git -C "$VIRGL_DIR" apply "$VIRGL_METAL_PATCH"
         fi
+        VIRGL_FENCE_PATCH="$PATCHES_DIR/virglrenderer-idle-fence-poll.patch"
+        if ! git -C "$VIRGL_DIR" apply --reverse --check "$VIRGL_FENCE_PATCH" >/dev/null 2>&1; then
+            git -C "$VIRGL_DIR" apply "$VIRGL_FENCE_PATCH"
+        fi
     fi
     meson_darwin_build $VIRGLRENDERER_REPO -Dtests=false -Dcheck-gl-errors=false -Dvenus=true -Dneptune=true -Dvulkan-dload=false -Drender-server-mode="$VIRGL_RENDER_SERVER_MODE"
     # Hypervisor for iOS
